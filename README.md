@@ -10,6 +10,8 @@ v1.3.0 起不再內附字幕：擴充功能裡沒有任何 `.vtt`，字幕全部
 
 v1.3.1 修了一個快取問題：server 的 `_headers` 本來對所有檔案都給 `Cache-Control: max-age=3600`，manifest 更新後一小時內，擴充功能按「重新整理」還是拿到舊清單（直接在瀏覽器開 manifest 網址看到的是新版，兩邊快取不同）。現在 popup 和 background 抓 manifest、VTT 都用 `cache: "no-store"`，server 端也把 `subs-manifest.json` 改成 `max-age=60`，以後推新影片一分鐘內就會出現在清單裡。
 
+v1.3.2 修了一個播放時字幕完全不出現的 bug：popup 沒填設定時會用預設 manifest 網址，但 background 之前是沒填設定就直接回失敗，content script 拿不到 VTT，連開／關按鈕都不會出現。現在 background 沒填設定時也用同一個預設網址 `https://yt-sub-server.pages.dev/subs-manifest.json`，不用在設定頁填也會有字幕。
+
 上傳日期優先用 manifest 裡的 `publishedAt`（例如 `"2026-12-04"`，顯示為 2026/12/04）；manifest 沒寫時，popup 會去抓影片頁面解析 `uploadDate`，抓不到就顯示「上傳日期未知」，不會亂猜。縮圖直接用 `https://i.ytimg.com/vi/<影片ID>/hqdefault.jpg`，不用另外抓。
 
 Manifest 新格式（舊的字串格式也還支援）：`{ "影片ID": { "vtt": "字幕VTT網址", "publishedAt": "2026-12-04" }, ... }`
