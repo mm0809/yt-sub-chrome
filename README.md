@@ -2,6 +2,10 @@
 
 打開指定的 YouTube 影片時，自動載入事先翻譯好的繁體中文字幕。
 
+## 點圖示看清單（v1.1.0）
+
+點 Chrome 工具列的擴充功能圖示，會彈出清單，顯示目前有哪些影片有繁體中文字幕：每支影片的標題、頻道、字幕句數，以及來源是 server 還是內附。點清單裡的影片會在新分頁打開 YouTube。如果正在看的 YouTube 影片有字幕，清單上方會顯示「這支影片有繁體中文字幕」；沒有的話會顯示目前沒有。清單是每次點開時即時去字幕 server 的 manifest 抓的，所以字幕管理空間推上 GitHub、Cloudflare 重新部署後，隔一分鐘左右再點開就會看到新影片，不用重裝擴充功能。
+
 ## 目前有字幕的影片
 
 - `GwiK-LkJGv4` — The Future of Shopping, Amazon's Edge, and Cryptography Concerns ｜ Sharp Tech with Ben Thompson

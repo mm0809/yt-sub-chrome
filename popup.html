@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>YT 中文字幕</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: sans-serif; width: 360px; margin: 0; padding: 12px; line-height: 1.5; color: #222; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  .sub { font-size: 12px; color: #666; margin: 0 0 10px; word-break: break-all; }
+  #current { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #f0f0f0; margin-bottom: 10px; display: none; }
+  #current.has { background: #e6f4ea; }
+  #current.no { background: #fef7e0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li a { display: block; padding: 8px 10px; border: 1px solid #e0e0e0; border-radius: 8px; margin-bottom: 8px; text-decoration: none; color: #222; }
+  li a:hover { background: #f8f8f8; }
+  li a.current-video { border-color: #1a73e8; background: #e8f0fe; }
+  .title { font-size: 13px; font-weight: bold; }
+  .meta { font-size: 12px; color: #666; margin-top: 2px; }
+  .tag { display: inline-block; font-size: 11px; background: #e8f0fe; color: #1a73e8; border-radius: 10px; padding: 0 6px; margin-left: 4px; }
+  .tag.bundled { background: #f0f0f0; color: #555; }
+  #status { font-size: 12px; color: #666; text-align: center; padding: 16px 0; }
+  .footer { display: flex; gap: 8px; margin-top: 4px; }
+  button { flex: 1; padding: 7px 10px; cursor: pointer; border: 1px solid #ccc; background: #fff; border-radius: 6px; font-size: 13px; }
+  button:hover { background: #f0f0f0; }
+</style>
+</head>
+<body>
+<h1>有繁體中文字幕的影片</h1>
+<p class="sub" id="source">正在讀取字幕清單…</p>
+<div id="current"></div>
+<ul id="list"></ul>
+<div id="status">載入中…</div>
+<div class="footer">
+  <button id="refresh">重新整理</button>
+  <button id="settings">設定</button>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>
