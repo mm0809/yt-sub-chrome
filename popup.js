@@ -21,27 +21,40 @@
     return m ? m.length : 0;
   }
 
-  // Manifest 一筆可能是舊格式字串（只有 VTT 網址），
-  // 或新格式物件 { vtt, publishedAt }。兩種都吃。
+  // Manifest 一筆可能是舊格式字串（只有 VTT 網址）、
+  // 新格式物件 { vtt, publishedAt }，
+  // 或 v1.4.0 起的多版本物件 { versions: { auto, whisper, ... }, publishedAt }。
+  // 三種都吃；多版本時把每個版本的網址都回傳。
+  function resolveUrl(raw, manifestUrl) {
+    try { return new URL(raw, manifestUrl).href; } catch (e) { return raw; }
+  }
+
   function normalizeEntry(entry, manifestUrl) {
     if (typeof entry === "string") {
-      try { return { vttUrl: new URL(entry, manifestUrl).href, publishedAt: null }; }
-      catch (e) { return { vttUrl: entry, publishedAt: null }; }
+      return { vttUrl: resolveUrl(entry, manifestUrl), versions: null, publishedAt: null };
     }
     if (entry && typeof entry === "object") {
-      var raw = entry.vtt || entry.url || entry.file || null;
-      var vttUrl = null;
-      if (raw) {
-        try { vttUrl = new URL(raw, manifestUrl).href; } catch (e) { vttUrl = raw; }
-      }
-      return {
-        vttUrl: vttUrl,
+      var out = {
+        vttUrl: null,
+        versions: null,
         publishedAt: entry.publishedAt || entry.uploadDate || entry.date || null,
         title: entry.title || null,
         author: entry.channel || entry.author || null
       };
+      if (entry.versions && typeof entry.versions === "object") {
+        out.versions = {};
+        Object.keys(entry.versions).forEach(function (k) {
+          if (entry.versions[k]) out.versions[k] = resolveUrl(entry.versions[k], manifestUrl);
+        });
+        var vKeys = Object.keys(out.versions);
+        out.vttUrl = out.versions.auto || (vKeys.length ? out.versions[vKeys[0]] : null);
+      } else {
+        var raw = entry.vtt || entry.url || entry.file || null;
+        out.vttUrl = raw ? resolveUrl(raw, manifestUrl) : null;
+      }
+      return out;
     }
-    return { vttUrl: null, publishedAt: null };
+    return { vttUrl: null, versions: null, publishedAt: null };
   }
 
   function formatDate(iso) {
@@ -111,6 +124,7 @@
             var e = normalizeEntry(serverManifest[id], manifestUrl);
             videos[id] = {
               serverVtt: e.vttUrl,
+              versions: e.versions,
               publishedAt: e.publishedAt || null,
               title: e.title || null,
               author: e.author || null
@@ -175,12 +189,33 @@
             li.appendChild(a);
             listEl.appendChild(li);
 
-            var cueP = v.serverVtt
-              ? fetch(v.serverVtt, { cache: "no-store" }).then(function (r) {
+            // 句數：多版本時每個版本各抓一次，分開顯示
+            //（例如「自動 2,907 句 · Whisper 1,835 句」）；
+            // 單一版本時跟以前一樣只顯示一個數字。
+            var cueP;
+            if (v.versions) {
+              var vKeys = Object.keys(v.versions);
+              var labels = { auto: "自動", whisper: "Whisper" };
+              cueP = Promise.all(vKeys.map(function (k) {
+                return fetch(v.versions[k], { cache: "no-store" }).then(function (r) {
                   if (!r.ok) throw new Error("VTT HTTP " + r.status);
                   return r.text();
-                }).then(countCues).catch(function () { return null; })
-              : Promise.resolve(null);
+                }).then(countCues).catch(function () { return null; });
+              })).then(function (counts) {
+                var parts = [];
+                vKeys.forEach(function (k, i) {
+                  if (counts[i] !== null) parts.push((labels[k] || k) + " " + counts[i] + " 句");
+                });
+                return parts.length ? parts.join(" · ") : null;
+              });
+            } else {
+              cueP = v.serverVtt
+                ? fetch(v.serverVtt, { cache: "no-store" }).then(function (r) {
+                    if (!r.ok) throw new Error("VTT HTTP " + r.status);
+                    return r.text();
+                  }).then(countCues).catch(function () { return null; })
+                : Promise.resolve(null);
+            }
 
             // 上傳日期：manifest 有就直接用，沒有才去影片頁面抓
             var dateP = v.publishedAt
@@ -195,7 +230,8 @@
               var parts = [];
               if (v.author || info.author) parts.push(v.author || info.author);
               parts.push(uploadDate ? "上傳：" + uploadDate : "上傳日期未知");
-              if (cues !== null) parts.push(cues + " 句字幕");
+              // cues 是數字（單一版本）或字串（多版本已組好文字）
+              if (cues !== null) parts.push(typeof cues === "string" ? cues + "字幕" : cues + " 句字幕");
               parts.push(id);
               metaDiv.textContent = parts.join(" · ");
               var tag = document.createElement("span");
