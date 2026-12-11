@@ -1,5 +1,6 @@
 // YT 中文字幕 - popup
-// 點工具列圖示時，列出目前有哪些影片有繁體中文字幕。
+// 點工具列圖示時，列出目前有哪些影片有繁體中文字幕，
+// 每支影片顯示縮圖、標題、頻道、上傳日期、字幕句數。
 // 來源有兩個：字幕 server 的 manifest（設定頁填的網址，
 // 沒填就用預設的 Cloudflare Pages），以及擴充功能內附的字幕。
 (function () {
@@ -18,6 +19,41 @@
   function countCues(vtt) {
     var m = vtt.match(/-->/g);
     return m ? m.length : 0;
+  }
+
+  // Manifest 一筆可能是舊格式字串（只有 VTT 網址），
+  // 或新格式物件 { vtt, publishedAt }。兩種都吃。
+  function normalizeEntry(entry, manifestUrl) {
+    if (typeof entry === "string") {
+      try { return { vttUrl: new URL(entry, manifestUrl).href, publishedAt: null }; }
+      catch (e) { return { vttUrl: entry, publishedAt: null }; }
+    }
+    if (entry && typeof entry === "object") {
+      var raw = entry.vtt || entry.url || entry.file || null;
+      var vttUrl = null;
+      if (raw) {
+        try { vttUrl = new URL(raw, manifestUrl).href; } catch (e) { vttUrl = raw; }
+      }
+      return {
+        vttUrl: vttUrl,
+        publishedAt: entry.publishedAt || entry.uploadDate || entry.date || null,
+        title: entry.title || null,
+        author: entry.channel || entry.author || null
+      };
+    }
+    return { vttUrl: null, publishedAt: null };
+  }
+
+  function formatDate(iso) {
+    if (!iso) return null;
+    // "2026-12-04" 或 "2026-12-04T..." -> 2026/12/04
+    var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[1] + "/" + m[2] + "/" + m[3];
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.getFullYear() + "/" +
+      String(d.getMonth() + 1).padStart(2, "0") + "/" +
+      String(d.getDate()).padStart(2, "0");
   }
 
   function fetchJson(url) {
@@ -40,6 +76,19 @@
     });
   }
 
+  // oEmbed 沒有上傳日期，manifest 也沒寫時才去抓影片頁面解析。
+  // 抓不到就回傳 null，畫面只顯示「上傳日期未知」，不亂猜日期。
+  function fetchUploadDate(videoId) {
+    return fetch("https://www.youtube.com/watch?v=" + videoId)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+      .then(function (html) {
+        var m = html.match(/"uploadDate"\s*:\s*"([^"]+)"/) ||
+          html.match(/"publishDate"\s*:\s*"([^"]+)"/);
+        return m ? formatDate(m[1]) : null;
+      })
+      .catch(function () { return null; });
+  }
+
   function load() {
     listEl.innerHTML = "";
     statusEl.textContent = "載入中…";
@@ -60,19 +109,26 @@
       Promise.all([serverP, bundledP]).then(function (results) {
         var serverManifest = results[0];
         var bundledManifest = results[1];
-        var videos = {}; // id -> { serverVtt, bundled }
+        var videos = {}; // id -> { serverVtt, bundled, publishedAt, title, author }
 
         if (serverManifest) {
           Object.keys(serverManifest).forEach(function (id) {
+            var e = normalizeEntry(serverManifest[id], manifestUrl);
             videos[id] = videos[id] || {};
-            try { videos[id].serverVtt = new URL(serverManifest[id], manifestUrl).href; }
-            catch (e) { videos[id].serverVtt = serverManifest[id]; }
+            videos[id].serverVtt = e.vttUrl;
+            if (e.publishedAt) videos[id].publishedAt = e.publishedAt;
+            if (e.title) videos[id].title = e.title;
+            if (e.author) videos[id].author = e.author;
           });
         }
         if (bundledManifest) {
           Object.keys(bundledManifest).forEach(function (id) {
+            var e = normalizeEntry(bundledManifest[id], manifestUrl);
             videos[id] = videos[id] || {};
             videos[id].bundled = true;
+            if (e.publishedAt && !videos[id].publishedAt) videos[id].publishedAt = e.publishedAt;
+            if (e.title && !videos[id].title) videos[id].title = e.title;
+            if (e.author && !videos[id].author) videos[id].author = e.author;
           });
         }
 
@@ -109,14 +165,27 @@
               e.preventDefault();
               chrome.tabs.create({ url: a.href });
             });
+
+            // 縮圖：YouTube 官方縮圖網址，不用另外抓
+            var img = document.createElement("img");
+            img.className = "thumb";
+            img.src = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+            img.alt = "";
+            img.loading = "lazy";
+            img.addEventListener("error", function () { img.style.display = "none"; });
+            a.appendChild(img);
+
+            var textDiv = document.createElement("div");
+            textDiv.className = "text";
             var titleDiv = document.createElement("div");
             titleDiv.className = "title";
-            titleDiv.textContent = id; // 先顯示 ID，標題抓到再換
+            titleDiv.textContent = v.title || id; // 先顯示 ID 或 manifest 標題，oEmbed 抓到再換
             var metaDiv = document.createElement("div");
             metaDiv.className = "meta";
             metaDiv.textContent = "載入中…";
-            a.appendChild(titleDiv);
-            a.appendChild(metaDiv);
+            textDiv.appendChild(titleDiv);
+            textDiv.appendChild(metaDiv);
+            a.appendChild(textDiv);
             li.appendChild(a);
             listEl.appendChild(li);
 
@@ -126,12 +195,19 @@
               return r.text();
             }).then(countCues).catch(function () { return null; });
 
-            Promise.all([fetchTitle(id), cueP]).then(function (res) {
+            // 上傳日期：manifest 有就直接用，沒有才去影片頁面抓
+            var dateP = v.publishedAt
+              ? Promise.resolve(formatDate(v.publishedAt))
+              : fetchUploadDate(id);
+
+            Promise.all([fetchTitle(id), cueP, dateP]).then(function (res) {
               var info = res[0];
               var cues = res[1];
-              titleDiv.textContent = info.title;
+              var uploadDate = res[2];
+              titleDiv.textContent = v.title || info.title;
               var parts = [];
-              if (info.author) parts.push(info.author);
+              if (v.author || info.author) parts.push(v.author || info.author);
+              parts.push(uploadDate ? "上傳：" + uploadDate : "上傳日期未知");
               if (cues !== null) parts.push(cues + " 句字幕");
               parts.push(id);
               metaDiv.textContent = parts.join(" · ");
