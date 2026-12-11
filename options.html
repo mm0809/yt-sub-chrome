@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>YT 中文字幕設定</title>
+<style>
+  body { font-family: sans-serif; max-width: 560px; margin: 24px; line-height: 1.6; }
+  label { font-weight: bold; }
+  input { width: 100%; padding: 8px; margin: 8px 0; box-sizing: border-box; }
+  button { padding: 8px 16px; cursor: pointer; }
+  #status { color: green; margin-left: 8px; }
+  code { background: #f0f0f0; padding: 1px 4px; }
+</style>
+</head>
+<body>
+<h1>YT 中文字幕設定</h1>
+<p>沒有設定字幕 server 時，擴充功能會直接用內附的字幕（目前只有
+<code>GwiK-LkJGv4</code> 那支 Sharp Tech 影片）。</p>
+<p>想用 server 版：在下面填 manifest 的網址。Manifest 是一個 JSON，
+格式是 <code>{ "影片ID": "字幕VTT網址", ... }</code>，範例在擴充功能
+資料夾裡的 <code>subs-manifest.json</code>。填好後重新整理 YouTube 頁面就會生效。</p>
+<label for="manifestUrl">字幕 server manifest 網址</label>
+<input id="manifestUrl" type="url" placeholder="例如 https://example.com/subs-manifest.json">
+<button id="save">儲存</button><span id="status"></span>
+<script src="options.js"></script>
+</body>
+</html>
