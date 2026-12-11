@@ -57,7 +57,9 @@
   }
 
   function fetchJson(url) {
-    return fetch(url).then(function (r) {
+    // manifest 抓最新版，不要用快取：server 的 _headers 本來給
+    // max-age=3600，之前按「重新整理」拿到的還是舊清單。
+    return fetch(url, { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     });
@@ -174,7 +176,7 @@
             listEl.appendChild(li);
 
             var cueP = v.serverVtt
-              ? fetch(v.serverVtt).then(function (r) {
+              ? fetch(v.serverVtt, { cache: "no-store" }).then(function (r) {
                   if (!r.ok) throw new Error("VTT HTTP " + r.status);
                   return r.text();
                 }).then(countCues).catch(function () { return null; })
