@@ -1,7 +1,7 @@
 // YT 中文字幕 - content script
-// 在 youtube.com/watch 上執行：讀出影片 ID，先問 background 去字幕 server
-// 抓對應的 VTT，抓不到就改用擴充功能內附的 VTT，再用一個 overlay div
-// 跟著 video.currentTime 顯示字幕。
+// 在 youtube.com/watch 上執行：讀出影片 ID，問 background 去字幕 server
+// 抓對應的 VTT，再用一個 overlay div 跟著 video.currentTime 顯示字幕。
+// v1.3.0 起不再內附字幕，字幕全部來自 server。
 (function () {
   "use strict";
 
@@ -119,8 +119,8 @@
     currentVideoId = videoId;
     cues = [];
     if (overlay) overlay.style.display = "none";
-    // 1) 先問 background：去字幕 server 的 manifest 找這支影片
-    // 2) 抓不到就用內附的 subs/<videoId>.zh-Hant.vtt
+    // 問 background：去字幕 server 的 manifest 找這支影片、抓 VTT。
+    // v1.3.0 起不再內附字幕，server 上沒有就是沒有，不再 fallback。
     chrome.runtime.sendMessage({ type: "GET_SUBS", videoId: videoId }, function (resp) {
       if (videoId !== currentVideoId) return; // 使用者已換片
       var text = resp && resp.ok ? resp.vtt : null;
@@ -129,17 +129,8 @@
         createOverlay();
         return;
       }
-      fetch(chrome.runtime.getURL("subs/" + videoId + ".zh-Hant.vtt"))
-        .then(function (r) { if (!r.ok) throw new Error("no bundled subs"); return r.text(); })
-        .then(function (t) {
-          if (videoId !== currentVideoId) return;
-          cues = parseVTT(t);
-          createOverlay();
-        })
-        .catch(function () {
-          // 這支影片沒有翻譯好的字幕：什麼都不做，不打擾使用者
-          cues = [];
-        });
+      // 這支影片沒有翻譯好的字幕：什麼都不做，不打擾使用者
+      cues = [];
     });
   }
 

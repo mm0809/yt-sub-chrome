@@ -1,8 +1,8 @@
 // YT 中文字幕 - popup
 // 點工具列圖示時，列出目前有哪些影片有繁體中文字幕，
 // 每支影片顯示縮圖、標題、頻道、上傳日期、字幕句數。
-// 來源有兩個：字幕 server 的 manifest（設定頁填的網址，
-// 沒填就用預設的 Cloudflare Pages），以及擴充功能內附的字幕。
+// 字幕全部來自字幕 server 的 manifest（設定頁填的網址，
+// 沒填就用預設的 Cloudflare Pages）。v1.3.0 起不再內附字幕。
 (function () {
   "use strict";
 
@@ -101,34 +101,18 @@
       sourceEl.textContent = "字幕清單來源：" + manifestUrl +
         (usedDefault ? "（預設，未在設定頁另外填寫）" : "");
 
-      // 1) server manifest；2) 內附 manifest（只取影片 ID，不用它裡面的範例網址）
-      var serverP = fetchJson(manifestUrl).catch(function () { return null; });
-      var bundledP = fetch(chrome.runtime.getURL("subs-manifest.json"))
-        .then(function (r) { return r.json(); }).catch(function () { return null; });
-
-      Promise.all([serverP, bundledP]).then(function (results) {
-        var serverManifest = results[0];
-        var bundledManifest = results[1];
-        var videos = {}; // id -> { serverVtt, bundled, publishedAt, title, author }
+      fetchJson(manifestUrl).then(function (serverManifest) {
+        var videos = {}; // id -> { serverVtt, publishedAt, title, author }
 
         if (serverManifest) {
           Object.keys(serverManifest).forEach(function (id) {
             var e = normalizeEntry(serverManifest[id], manifestUrl);
-            videos[id] = videos[id] || {};
-            videos[id].serverVtt = e.vttUrl;
-            if (e.publishedAt) videos[id].publishedAt = e.publishedAt;
-            if (e.title) videos[id].title = e.title;
-            if (e.author) videos[id].author = e.author;
-          });
-        }
-        if (bundledManifest) {
-          Object.keys(bundledManifest).forEach(function (id) {
-            var e = normalizeEntry(bundledManifest[id], manifestUrl);
-            videos[id] = videos[id] || {};
-            videos[id].bundled = true;
-            if (e.publishedAt && !videos[id].publishedAt) videos[id].publishedAt = e.publishedAt;
-            if (e.title && !videos[id].title) videos[id].title = e.title;
-            if (e.author && !videos[id].author) videos[id].author = e.author;
+            videos[id] = {
+              serverVtt: e.vttUrl,
+              publishedAt: e.publishedAt || null,
+              title: e.title || null,
+              author: e.author || null
+            };
           });
         }
 
@@ -189,11 +173,12 @@
             li.appendChild(a);
             listEl.appendChild(li);
 
-            var vttUrl = v.serverVtt || chrome.runtime.getURL("subs/" + id + ".zh-Hant.vtt");
-            var cueP = fetch(vttUrl).then(function (r) {
-              if (!r.ok) throw new Error("VTT HTTP " + r.status);
-              return r.text();
-            }).then(countCues).catch(function () { return null; });
+            var cueP = v.serverVtt
+              ? fetch(v.serverVtt).then(function (r) {
+                  if (!r.ok) throw new Error("VTT HTTP " + r.status);
+                  return r.text();
+                }).then(countCues).catch(function () { return null; })
+              : Promise.resolve(null);
 
             // 上傳日期：manifest 有就直接用，沒有才去影片頁面抓
             var dateP = v.publishedAt
@@ -212,14 +197,14 @@
               parts.push(id);
               metaDiv.textContent = parts.join(" · ");
               var tag = document.createElement("span");
-              tag.className = "tag" + (v.serverVtt ? "" : " bundled");
-              tag.textContent = v.serverVtt
-                ? (v.bundled ? "server・內附" : "server")
-                : "內附";
+              tag.className = "tag";
+              tag.textContent = "server";
               metaDiv.appendChild(tag);
             });
           });
         });
+      }).catch(function () {
+        statusEl.textContent = "讀不到字幕清單，請檢查設定頁的 manifest 網址，或按重新整理再試一次。";
       });
     });
   }
