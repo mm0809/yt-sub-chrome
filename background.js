@@ -15,7 +15,10 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     fetch(manifestUrl)
       .then(function (r) { if (!r.ok) throw new Error("manifest HTTP " + r.status); return r.json(); })
       .then(function (manifest) {
-        var url = manifest && manifest[msg.videoId];
+        var entry = manifest && manifest[msg.videoId];
+        // manifest 一筆可能是字串（VTT 網址）或物件 { vtt, publishedAt }
+        var url = typeof entry === "string" ? entry
+          : (entry && (entry.vtt || entry.url || entry.file));
         if (!url) throw new Error("video not in manifest");
         // manifest 裡可以用相對路徑（例如 "subs/xxx.vtt"），
         // 這時以 manifest 的網址為基準解析成完整網址
