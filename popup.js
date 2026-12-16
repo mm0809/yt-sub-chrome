@@ -1,12 +1,9 @@
 // YT 中文字幕 - popup
 // 點工具列圖示時，列出目前有哪些影片有繁體中文字幕，
 // 每支影片顯示縮圖、標題、頻道、上傳日期、字幕句數。
-// 字幕全部來自字幕 server 的 manifest（設定頁填的網址，
-// 沒填就用預設的 Cloudflare Pages）。v1.3.0 起不再內附字幕。
 (function () {
   "use strict";
 
-  var DEFAULT_MANIFEST_URL = "https://legacy.example.invalid/subs-manifest.json";
   var listEl = document.getElementById("list");
   var statusEl = document.getElementById("status");
   var sourceEl = document.getElementById("source");
@@ -16,45 +13,26 @@
     try { return new URL(url).searchParams.get("v"); } catch (e) { return null; }
   }
 
-  function countCues(vtt) {
-    var m = vtt.match(/-->/g);
-    return m ? m.length : 0;
-  }
-
-  // Manifest 一筆可能是舊格式字串（只有 VTT 網址）、
-  // 新格式物件 { vtt, publishedAt }，
-  // 或 v1.4.0 起的多版本物件 { versions: { auto, whisper, ... }, publishedAt }。
-  // 三種都吃；多版本時把每個版本的網址都回傳。
-  function resolveUrl(raw, manifestUrl) {
-    try { return new URL(raw, manifestUrl).href; } catch (e) { return raw; }
-  }
-
-  function normalizeEntry(entry, manifestUrl) {
-    if (typeof entry === "string") {
-      return { vttUrl: resolveUrl(entry, manifestUrl), versions: null, publishedAt: null };
-    }
-    if (entry && typeof entry === "object") {
-      var out = {
-        vttUrl: null,
-        versions: null,
-        publishedAt: entry.publishedAt || entry.uploadDate || entry.date || null,
-        title: entry.title || null,
-        author: entry.channel || entry.author || null
-      };
-      if (entry.versions && typeof entry.versions === "object") {
-        out.versions = {};
-        Object.keys(entry.versions).forEach(function (k) {
-          if (entry.versions[k]) out.versions[k] = resolveUrl(entry.versions[k], manifestUrl);
-        });
-        var vKeys = Object.keys(out.versions);
-        out.vttUrl = out.versions.auto || (vKeys.length ? out.versions[vKeys[0]] : null);
-      } else {
-        var raw = entry.vtt || entry.url || entry.file || null;
-        out.vttUrl = raw ? resolveUrl(raw, manifestUrl) : null;
+  async function subtitleSummary(video) {
+    const labels = { auto: "自動", whisper: "Whisper" };
+    const keys = Object.keys(video.versions);
+    const parts = await Promise.all(keys.map(async function (key) {
+      let count = video.cueCounts && video.cueCounts[key];
+      if (!Number.isInteger(count)) {
+        // Older manifests do not include precomputed cue counts.
+        try {
+          const response = await fetch(video.versions[key], { cache: "no-store" });
+          if (!response.ok) return null;
+          const text = await response.text();
+          count = (text.match(/-->/g) || []).length;
+        } catch {
+          return null;
+        }
       }
-      return out;
-    }
-    return { vttUrl: null, versions: null, publishedAt: null };
+      const label = keys.length > 1 ? (labels[key] || key) + " " : "";
+      return label + count + " 句";
+    }));
+    return parts.filter(Boolean).join(" · ");
   }
 
   function formatDate(iso) {
@@ -67,15 +45,6 @@
     return d.getFullYear() + "/" +
       String(d.getMonth() + 1).padStart(2, "0") + "/" +
       String(d.getDate()).padStart(2, "0");
-  }
-
-  function fetchJson(url) {
-    // manifest 抓最新版，不要用快取：server 的 _headers 本來給
-    // max-age=3600，之前按「重新整理」拿到的還是舊清單。
-    return fetch(url, { cache: "no-store" }).then(function (r) {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    });
   }
 
   function fetchTitle(videoId) {
@@ -111,32 +80,14 @@
     currentEl.style.display = "none";
 
     chrome.storage.sync.get(["manifestUrl"], function (items) {
-      var manifestUrl = (items.manifestUrl || "").trim() || DEFAULT_MANIFEST_URL;
-      var usedDefault = !(items.manifestUrl || "").trim();
-      sourceEl.textContent = "字幕清單來源：" + manifestUrl +
-        (usedDefault ? "（預設，未在設定頁另外填寫）" : "");
-
-      fetchJson(manifestUrl).then(function (serverManifest) {
-        var videos = {}; // id -> { serverVtt, publishedAt, title, author }
-
-        if (serverManifest) {
-          Object.keys(serverManifest).forEach(function (id) {
-            var e = normalizeEntry(serverManifest[id], manifestUrl);
-            videos[id] = {
-              serverVtt: e.vttUrl,
-              versions: e.versions,
-              publishedAt: e.publishedAt || null,
-              title: e.title || null,
-              author: e.author || null
-            };
-          });
-        }
-
-        var ids = Object.keys(videos).sort();
+      const setting = (items.manifestUrl || "").trim();
+      async function loadVideos() {
+        const source = SubtitleSource.connect(setting);
+        sourceEl.textContent = "字幕清單來源：" + source.url + (setting ? "" : "（預設）");
+        const videos = await source.list();
+        const ids = Object.keys(videos).sort();
         if (!ids.length) {
-          statusEl.textContent = serverManifest === null
-            ? "讀不到字幕清單，請檢查設定頁的 manifest 網址，或按重新整理再試一次。"
-            : "目前沒有任何影片有字幕。";
+          statusEl.textContent = "目前沒有任何影片有字幕。";
           return;
         }
         statusEl.style.display = "none";
@@ -189,40 +140,15 @@
             li.appendChild(a);
             listEl.appendChild(li);
 
-            // 句數：多版本時每個版本各抓一次，分開顯示
-            //（例如「自動 2,907 句 · Whisper 1,835 句」）；
-            // 單一版本時跟以前一樣只顯示一個數字。
-            var cueP;
-            if (v.versions) {
-              var vKeys = Object.keys(v.versions);
-              var labels = { auto: "自動", whisper: "Whisper" };
-              cueP = Promise.all(vKeys.map(function (k) {
-                return fetch(v.versions[k], { cache: "no-store" }).then(function (r) {
-                  if (!r.ok) throw new Error("VTT HTTP " + r.status);
-                  return r.text();
-                }).then(countCues).catch(function () { return null; });
-              })).then(function (counts) {
-                var parts = [];
-                vKeys.forEach(function (k, i) {
-                  if (counts[i] !== null) parts.push((labels[k] || k) + " " + counts[i] + " 句");
-                });
-                return parts.length ? parts.join(" · ") : null;
-              });
-            } else {
-              cueP = v.serverVtt
-                ? fetch(v.serverVtt, { cache: "no-store" }).then(function (r) {
-                    if (!r.ok) throw new Error("VTT HTTP " + r.status);
-                    return r.text();
-                  }).then(countCues).catch(function () { return null; })
-                : Promise.resolve(null);
-            }
+            const cueP = subtitleSummary(v);
+            const titleP = v.title && v.author ? Promise.resolve(v) : fetchTitle(id);
 
             // 上傳日期：manifest 有就直接用，沒有才去影片頁面抓
             var dateP = v.publishedAt
               ? Promise.resolve(formatDate(v.publishedAt))
               : fetchUploadDate(id);
 
-            Promise.all([fetchTitle(id), cueP, dateP]).then(function (res) {
+            Promise.all([titleP, cueP, dateP]).then(function (res) {
               var info = res[0];
               var cues = res[1];
               var uploadDate = res[2];
@@ -230,8 +156,7 @@
               var parts = [];
               if (v.author || info.author) parts.push(v.author || info.author);
               parts.push(uploadDate ? "上傳：" + uploadDate : "上傳日期未知");
-              // cues 是數字（單一版本）或字串（多版本已組好文字）
-              if (cues !== null) parts.push(typeof cues === "string" ? cues + "字幕" : cues + " 句字幕");
+              if (cues) parts.push(cues + "字幕");
               parts.push(id);
               metaDiv.textContent = parts.join(" · ");
               var tag = document.createElement("span");
@@ -241,8 +166,9 @@
             });
           });
         });
-      }).catch(function () {
-        statusEl.textContent = "讀不到字幕清單，請檢查設定頁的 manifest 網址，或按重新整理再試一次。";
+      }
+      loadVideos().catch(function () {
+        statusEl.textContent = "讀不到字幕清單，請檢查設定頁的字幕清單網址，或按重新整理再試一次。";
       });
     });
   }
