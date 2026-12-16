@@ -23,8 +23,8 @@ function client(calls, fail = false) {
   };
   return runInNewContext(
     readFileSync(new URL("subtitles.js", import.meta.url), "utf8") +
-      "\nSubtitleSource.connect()",
-    { URL, fetch },
+      "\nSubtitleSource.connect(base)",
+    { URL, fetch, base },
   );
 }
 
@@ -51,4 +51,35 @@ test("無效 ID 與 404 不啟用其他來源", async () => {
   await assert.rejects(api.load("../bad"));
   await assert.rejects(api.load(id), /404/);
   assert.deepEqual(calls, [base + "/videos/" + id]);
+});
+
+test("未設定及清除時不發出請求，不讀舊來源", async () => {
+  const state = { manifestUrl: base };
+  const calls = [];
+  const source = runInNewContext(
+    readFileSync(new URL("subtitles.js", import.meta.url), "utf8") +
+      "\nSubtitleSource",
+    {
+      URL,
+      chrome: { storage: { local: { get: async () => state } } },
+      fetch: async (url) => {
+        calls.push(url);
+        return Response.json({ videos: [] });
+      },
+    },
+  );
+  assert.equal(await source.configured(), null);
+  for (const bad of [
+    "",
+    "http://example.org",
+    "https://user@example.org",
+    base + "/videos?token=secret",
+    "https://example.org/subs-manifest.json",
+  ])
+    assert.throws(() => source.normalize(bad));
+  state.apiOrigin = source.normalize(base + "/videos/");
+  await (await source.configured()).list();
+  delete state.apiOrigin;
+  assert.equal(await source.configured(), null);
+  assert.deepEqual(calls, [base + "/videos"]);
 });

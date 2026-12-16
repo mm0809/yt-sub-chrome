@@ -1,8 +1,26 @@
 // Popup 和 Service Worker 共用相同的唯讀 API 用戶端。
 const SubtitleSource = (() => {
-  const server = "https://api.example.invalid";
+  function normalize(input) {
+    const url = new URL(input.trim());
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !/^\/(?:api(?:\/videos)?\/?)?$/.test(url.pathname)
+    ) {
+      throw new Error("請輸入 HTTPS 伺服器根網址或 /api/videos 網址");
+    }
+    return url.origin;
+  }
 
-  function connect(origin = server) {
+  async function configured() {
+    const { apiOrigin } = await chrome.storage.local.get("apiOrigin");
+    return apiOrigin ? connect(normalize(apiOrigin)) : null;
+  }
+
+  function connect(origin) {
     const base = new URL(origin).origin + "/api";
     async function request(path) {
       const response = await fetch(base + path, {
@@ -42,5 +60,5 @@ const SubtitleSource = (() => {
     }
     return { list, load, subtitles: async (id) => (await load(id)).versions };
   }
-  return { connect };
+  return { connect, normalize, configured };
 })();

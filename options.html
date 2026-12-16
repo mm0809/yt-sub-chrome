@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>YT 中文字幕設定</title>
+    <style>
+      body {
+        max-width: 520px;
+        margin: 10vh auto;
+        padding: 20px;
+        font: 16px/1.6 system-ui;
+        color: #172b42;
+      }
+      input,
+      button {
+        font: inherit;
+        border: 1px solid #b4c2ce;
+        border-radius: 8px;
+        padding: 10px;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        margin: 8px 0;
+      }
+      button {
+        cursor: pointer;
+        background: white;
+        margin-right: 8px;
+      }
+      button[type="submit"] {
+        background: #145bb8;
+        color: white;
+      }
+      p {
+        color: #506277;
+        font-size: 14px;
+      }
+      output {
+        display: block;
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>字幕來源</h1>
+    <form id="form">
+      <label for="address">字幕 API 網址</label>
+      <input type="url" id="address" autocomplete="off" spellcheck="false" />
+      <p>
+        請填入可信任的 HTTPS 伺服器根網址或 /api/videos 網址。播放時會傳送影片
+        ID 給該伺服器。留白即停用。
+      </p>
+      <button type="submit">儲存</button
+      ><button type="button" id="clear">清除網址</button>
+      <output id="status" role="status"></output>
+    </form>
+    <script src="subtitles.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

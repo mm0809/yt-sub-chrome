@@ -1,4 +1,4 @@
-# YT 中文字幕 2.0.0
+# YT 中文字幕 2.1.0
 
 在 Chrome 開啟 `chrome://extensions`，打開「開發人員模式」，選「載入未封裝項目」，指定解壓後含 manifest.json 的資料夾。升級時可覆蓋原資料夾、移除舊 options.html、options.js 和 subs-manifest.json，按擴充功能的重新載入，再重新整理已開啟的 YouTube 分頁。
 
@@ -6,12 +6,14 @@
 
 ## 資料來源
 
-固定使用 https://api.example.invalid 的公開 GET API，預設 zh-Hant。
+首次使用請從工具列開啟「設定」，填入可信任的 HTTPS 伺服器根網址或完整的 /api/videos 網址。伺服器需允許跨來源 GET。網址只儲存在這部裝置，留白或清除後不會查詢字幕。變更後請重新整理已開啟的影片。設定後，播放時會向該伺服器傳送影片 ID。
+
+使用公開 GET API，預設 zh-Hant。
 
 - /api/videos 提供清單、標題、頻道、日期與各版本句數。缺少標題時顯示影片 ID。
 - /api/videos/:id 提供可用版本與預設版本。
 - /api/subtitles/:id?version=… 提供 WebVTT。某版本暫時無法下載時仍可播放其他版本。
 
-2.0 移除自訂來源及舊版字幕清單，舊設定會被忽略。縮圖沿用 YouTube 圖片服務。擴充功能只讀取字幕，不含管理密鑰或上傳功能。
+不支援舊版字幕清單，舊設定會被忽略。縮圖沿用 YouTube 圖片服務。擴充功能只讀取字幕，不含管理密鑰或上傳功能。
 
 執行 `node --test` 可測試 API 路徑與錯誤處理，無須連線。

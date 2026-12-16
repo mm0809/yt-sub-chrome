@@ -18,14 +18,12 @@
     }
   ],
   "description": "打開指定 YouTube 影片時，自動載入事先翻譯好的繁體中文字幕。",
-  "host_permissions": [
-    "https://api.example.invalid/*"
-  ],
   "manifest_version": 3,
   "name": "YT 中文字幕",
   "permissions": [
     "storage",
     "activeTab"
   ],
-  "version": "2.0.0"
+  "version": "2.1.0",
+  "options_page": "options.html"
 }

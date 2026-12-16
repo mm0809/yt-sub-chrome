@@ -36,7 +36,13 @@
     sourceEl.textContent = "正在讀取字幕清單…";
     statusEl.textContent = "";
     try {
-      const videos = await SubtitleSource.connect().list();
+      const source = await SubtitleSource.configured();
+      if (!source) {
+        sourceEl.textContent = "尚未設定字幕 API";
+        statusEl.textContent = "請先按「設定」填入伺服器網址。";
+        return;
+      }
+      const videos = await source.list();
       const ids = Object.keys(videos);
       sourceEl.textContent = "共 " + ids.length + " 支影片";
       if (!ids.length) statusEl.textContent = "目前沒有繁體中文字幕。";
@@ -101,6 +107,8 @@
       refresh.disabled = false;
     }
   }
+  document.getElementById("settings").onclick = () =>
+    chrome.runtime.openOptionsPage();
   refresh.addEventListener("click", load);
   load();
 })();
