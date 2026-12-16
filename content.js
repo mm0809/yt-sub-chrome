@@ -1,7 +1,6 @@
 // YT 中文字幕 - content script
 // 在 youtube.com/watch 上執行：讀出影片 ID，問 background 去字幕 server
 // 抓對應的 VTT，再用一個 overlay div 跟著 video.currentTime 顯示字幕。
-// v1.3.0 起不再內附字幕，字幕全部來自 server。
 (function () {
   "use strict";
 
@@ -87,7 +86,6 @@
       if (!enabled && overlay) overlay.style.display = "none";
     });
     // 版本切換列：只有一支影片有多個字幕版本時才顯示。
-    // 兩個按鈕（自動 / Whisper），點一下立刻換版，不用重新整理。
     versionBar = document.createElement("div");
     versionBar.id = "yt-zh-subs-versions";
     versionBar.style.cssText = [
@@ -95,8 +93,18 @@
       "display:none", "gap:4px"
     ].join(";");
     versionBar.style.display = "none";
+    var player = document.getElementById("movie_player") || document.body;
+    player.style.position = player.style.position || "relative";
+    player.appendChild(overlay);
+    player.appendChild(toggleBtn);
+    player.appendChild(versionBar);
+  }
+
+  function renderVersions() {
+    versionBar.replaceChildren();
+    versionBtns = {};
     var labels = { auto: "自動", whisper: "Whisper" };
-    ["auto", "whisper"].forEach(function (key) {
+    versionKeys.forEach(function (key) {
       var b = document.createElement("button");
       b.textContent = labels[key] || key;
       b.dataset.version = key;
@@ -108,11 +116,7 @@
       versionBtns[key] = b;
       versionBar.appendChild(b);
     });
-    var player = document.getElementById("movie_player") || document.body;
-    player.style.position = player.style.position || "relative";
-    player.appendChild(overlay);
-    player.appendChild(toggleBtn);
-    player.appendChild(versionBar);
+    updateVersionBar();
   }
 
   // 標示目前選中的版本按鈕（白底黑字），其他維持半透明。
@@ -178,12 +182,9 @@
     if (overlay) overlay.style.display = "none";
     if (versionBar) versionBar.style.display = "none";
     // 由 background 依影片 ID 取得各版本的 WebVTT。
-    // v1.3.0 起不再內附字幕，server 上沒有就是沒有，不再 fallback。
-    // v1.4.0 起 background 回 versions（每個版本的 VTT 都給）。
     chrome.runtime.sendMessage({ type: "GET_SUBS", videoId: videoId }, function (resp) {
       if (videoId !== currentVideoId) return; // 使用者已換片
       var versions = (resp && resp.ok && resp.versions) ? resp.versions : null;
-      if (!versions && resp && resp.ok && resp.vtt) versions = { auto: resp.vtt };
       if (!versions) {
         // 這支影片沒有翻譯好的字幕：什麼都不做，不打擾使用者
         cues = [];
@@ -196,8 +197,8 @@
         return versionCues[key].length > 0;
       });
       if (!versionKeys.length) { cues = []; return; }
-      // 預設用自動字幕版；使用者上次選過別的版本且這支影片有，就沿用。
-      var preferred = versionKeys.indexOf("auto") !== -1 ? "auto" : versionKeys[0];
+      // 預設使用 API 指定的版本；使用者上次選過別的版本且這支影片有，就沿用。
+      var preferred = versionKeys.includes(resp.defaultVersion) ? resp.defaultVersion : versionKeys[0];
       try {
         chrome.storage.sync.get(["versionChoice"], function (items) {
           if (videoId !== currentVideoId) return;
@@ -206,13 +207,13 @@
           currentVersion = preferred;
           cues = versionCues[currentVersion];
           createOverlay();
-          updateVersionBar();
+          renderVersions();
         });
       } catch (e) {
         currentVersion = preferred;
         cues = versionCues[currentVersion];
         createOverlay();
-        updateVersionBar();
+        renderVersions();
       }
     });
   }
