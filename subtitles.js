@@ -1,63 +1,46 @@
-// Shared by the popup and the Manifest V3 service worker.
+// Popup 和 Service Worker 共用相同的唯讀 API 用戶端。
 const SubtitleSource = (() => {
-  "use strict";
+  const server = "https://api.example.invalid";
 
-  const defaultUrl = "https://api.example.invalid/api/videos";
-
-  async function request(url) {
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    return response;
-  }
-
-  function normalize(entry, base) {
-    if (typeof entry === "string") entry = { vtt: entry };
-    const paths = entry.versions || { auto: entry.vtt || entry.url || entry.file };
-    const versions = {};
-    for (const [version, path] of Object.entries(paths)) {
-      if (path) versions[version] = new URL(path, base).href;
+  function connect(origin = server) {
+    const base = new URL(origin).origin + "/api";
+    async function request(path) {
+      const response = await fetch(base + path, {
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response;
     }
-    return {
-      versions,
-      cueCounts: entry.cueCounts,
-      title: entry.title,
-      author: entry.channel || entry.author,
-      publishedAt: entry.publishedAt || entry.uploadDate || entry.date
-    };
-  }
-
-  function connect(setting) {
-    const url = new URL((setting || "").trim() || defaultUrl);
-    const isApi = /\/api\/videos\/?$/.test(url.pathname);
-    if (isApi) url.pathname = url.pathname.replace(/\/$/, "");
 
     async function list() {
-      const data = await (await request(url)).json();
-      const entries = isApi ? data.videos.map(video => [video.id, video]) : Object.entries(data);
-      return Object.fromEntries(entries.map(([id, entry]) => [id, normalize(entry, url)]));
+      const { videos } = await (await request("/videos")).json();
+      return Object.fromEntries(videos.map((video) => [video.id, video]));
     }
 
-    async function subtitles(id) {
-      let video;
-      if (isApi) {
-        const detail = new URL(url);
-        detail.pathname += "/" + encodeURIComponent(id);
-        const entry = await (await request(detail)).json();
-        video = normalize(entry, url);
-      } else {
-        video = (await list())[id];
-      }
-      if (!video || !Object.keys(video.versions).length) throw new Error("Video not found");
-
-      const tracks = await Promise.all(Object.entries(video.versions).map(async ([key, path]) => {
-        const response = await request(path);
-        return [key, await response.text()];
-      }));
-      return Object.fromEntries(tracks);
+    async function load(id) {
+      if (!/^[\w-]{11}$/.test(id)) throw new Error("無效的影片 ID");
+      const video = await (await request("/videos/" + id)).json();
+      if (video.id !== id) throw new Error("影片 ID 不符");
+      // 固定使用同一 API 的下載路徑，不接受伺服器指定的任意網址。
+      const tracks = await Promise.allSettled(
+        Object.keys(video.versions).map(async (key) => {
+          const response = await request(
+            "/subtitles/" + id + "?version=" + encodeURIComponent(key),
+          );
+          const text = await response.text();
+          if (!/^\uFEFF?WEBVTT\b/.test(text)) throw new Error("字幕格式錯誤");
+          return [key, text];
+        }),
+      );
+      const versions = Object.fromEntries(
+        tracks.filter((t) => t.status === "fulfilled").map((t) => t.value),
+      );
+      if (!Object.keys(versions).length) throw new Error("無可用字幕");
+      return { versions, defaultVersion: video.defaultVersion };
     }
-
-    return { url: url.href, list, subtitles };
+    return { list, load, subtitles: async (id) => (await load(id)).versions };
   }
-
   return { connect };
 })();
