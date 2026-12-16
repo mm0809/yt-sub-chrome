@@ -177,7 +177,7 @@
     currentVersion = "auto";
     if (overlay) overlay.style.display = "none";
     if (versionBar) versionBar.style.display = "none";
-    // 問 background：去字幕 server 的 manifest 找這支影片、抓 VTT。
+    // 由 background 依影片 ID 取得各版本的 WebVTT。
     // v1.3.0 起不再內附字幕，server 上沒有就是沒有，不再 fallback。
     // v1.4.0 起 background 回 versions（每個版本的 VTT 都給）。
     chrome.runtime.sendMessage({ type: "GET_SUBS", videoId: videoId }, function (resp) {
